@@ -5,18 +5,18 @@
 
 ## Current state
 
-- Phase: v2.0 ROADMAP - Fase 2 (playbook enforcement + agnostic routing) CLOSED, Fase 3 (backend hardening) next
-- Last commit: docs(fase2): add D40 - defer internal-docs relocation to Fase 6
-- Last tag: v2.0-fase1.5-stable (v2.0-fase2-stable to be tagged after this commit)
+- Phase: v2.0 ROADMAP - Fase 3 (backend hardening) CLOSED, Fase 3.5 (production audit) next
+- Last commit: 453a6c3 fix(ci): move freezegun from requirements-dev.txt to requirements.txt
+- Last tag: v2.0-fase2-stable (v2.0-fase3-stable to be tagged on the Fase 3 closing commit)
 - Blockers: none
-- Known flaky test: test_ratelimit.py::test_6th_attempt_blocked (see L30) -- reproduced once more during Fase 1.5 isolated re-run (1 fail in full suite, 3/3 pass standalone), still deferred to Fase 3
+- Known flaky test: none (L30 fixed in 15adb6e)
 - Lint debt: RESOLVED (see D39 closure in ALTERNATIVES.md). Lint gate is now blocking in CI.
 
-Project status: DEPLOYED IN PRODUCTION
+Project status: DEPLOYED (Render web service currently suspended by owner as of 2026-12-01; last deployed commit e64cffb)
 - Live URL: https://martillo-virtual.onrender.com
 - DB: Supabase PostgreSQL (provisioned and seeded)
-- 67 commits
-- 125 tests passing (97% coverage)
+- 107 commits (as of 453a6c3)
+- 127 tests passing (98% coverage, CI gate 95%)
 - All 6 phases completed (0-5) + Phase 4.5 (pre-deploy polish)
 - Deploy verified: homepage loads, login works, DB populated
 
@@ -51,6 +51,16 @@ Project status: DEPLOYED IN PRODUCTION
   -- mechanical cleanup deferred to Fase 1.5 to avoid scope creep in this thread (see D39)
 
 ## Phase history
+
+### Fase 3 - Backend hardening (v2.0-fase3-stable)
+- feat(D28): Redis cache backend for django-ratelimit in production (Render Key Value martillo-ratelimit-cache -> REDIS_URL); production.py clears SILENCED_SYSTEM_CHECKS. Verified in production: login rate limit consistent across the 2 gunicorn workers -- commit e64cffb
+- test(L30): test_6th_attempt_blocked fixed with freezegun freeze_time (fixed wall-clock window flake) -- commit 15adb6e
+- test(F01): all 3 template occurrences of the 'En vivo' badge were already gated on esta_activa; no template change needed. Added 2 regression tests -- commit e2e13de
+- D04: closed as no action needed (5 migrations, 19 operations, no churn beyond fecha_inicio; squash benefit marginal)
+- fix(ci): freezegun moved from requirements-dev.txt to requirements.txt because the CI test job installs only requirements.txt. CI runs on e2e13de and 15adb6e failed with ModuleNotFoundError at collection; run on 453a6c3 is green -- commit 453a6c3
+- Suite at close: 127 tests passing, 98% coverage (CI gate 95%)
+- Render note: web service martillo-virtual suspended by owner as of 2026-12-01; last deployed commit e64cffb
+- Next: Fase 3.5 (production audit) before frontend migration
 
 ### Fase 2 - Playbook enforcement + agnostic routing (v2.0-fase2-stable)
 - feat(fase2): .claude/settings.json with permissions.deny (Edit CLAUDE.md/
@@ -272,13 +282,14 @@ Phase 4 metrics:
 - L27: @property is a Python data descriptor and takes precedence over instance __dict__. Annotating a queryset with the SAME name as a property does NOT shadow the property -- the property is still called. To use annotations in list views while keeping properties for single-instance access, use different annotation names (e.g., _total_ofertas) and add hasattr(self, '_total_ofertas') checks at the start of properties to use the annotated value when available.
 - L28: Filtering queries by substring ('COUNT' in sql and 'subastas_oferta' in sql) gives false positives when a main SELECT has COUNT subqueries embedded. Correct metric for N+1 detection: total query count before/after fix. If total drops from N to 2-3, the fix worked. To filter pure COUNT queries, use q['sql'].lstrip().upper().startswith('SELECT COUNT') which matches only queries that START with SELECT COUNT, not those with COUNT embedded.
 - L29: Free tier LLM APIs (NVIDIA NIM, free-claude-code-live proxy) have hard daily/hourly rate limits (e.g., 32 req/worker). On a project of this size (~30 commits, multiple validation rounds), rate limits get exhausted before completing the work. Strategy: when rate limits are hit, switch to deterministic bash/python scripts that don't depend on LLM APIs. Document the limit pattern in POSTMORTEM.md so future projects plan LLM usage budget. The 3-model experiment must be re-scoped: instead of 'compare 3 models on 5 task types', it becomes 'compare models where available, document rate limit impact, and rely on scripts for the rest'.
-- L30: test_ratelimit.py::test_6th_attempt_blocked is intermittently flaky (observed 7 pass / 1 fail across 8 isolated runs, no pytest-randomly installed, no state leakage). Hypothesis: django-ratelimit likely uses fixed time-window buckets (per-minute), so if the 6 sequential requests in the test cross a real minute boundary mid-run, the counter resets and the 6th request is not blocked. Not a regression from the machine migration -- reproduced identically in a fresh environment. Fix (mock the clock or confirm windowing strategy) deferred to Fase 3 (Backend hardening), where LocMemCache/rate limiting is already in scope. Do not fix opportunistically in Fase 0 or Fase 1 threads.
+- L30: test_ratelimit.py::test_6th_attempt_blocked is intermittently flaky (observed 7 pass / 1 fail across 8 isolated runs, no pytest-randomly installed, no state leakage). Hypothesis: django-ratelimit likely uses fixed time-window buckets (per-minute), so if the 6 sequential requests in the test cross a real minute boundary mid-run, the counter resets and the 6th request is not blocked. Not a regression from the machine migration -- reproduced identically in a fresh environment. Fix (mock the clock or confirm windowing strategy) deferred to Fase 3 (Backend hardening), where LocMemCache/rate limiting is already in scope. Do not fix opportunistically in Fase 0 or Fase 1 threads. -- RESOLVED in Fase 3 (15adb6e) with freezegun.
 - L31: pytest-cov with --cov=<package> measures coverage over the ENTIRE package by default, including management commands never meant to be covered by the test suite (e.g., seed_data.py, a manual demo-data script) and even the test files themselves. This can produce a coverage gate failure (--cov-fail-under) that looks like a real regression but is actually a scope problem. Fix: create .coveragerc with an explicit omit list (non-business-logic scripts, migrations/, tests/) so the gate measures only code that SHOULD be tested. Discovered when CI failed at 94% despite 125/125 tests passing -- seed_data.py alone (0% coverage, 65 statements) accounted for the entire gap.
 
 - L32: A venv recreated during a machine migration can silently omit dev-only dependencies (requirements-dev.txt) even when the base requirements.txt was installed correctly, because `pip install -r requirements.txt` alone gives no signal that a second dev file exists and was skipped. Symptom: a tool resolves via PATH to a DIFFERENT install (e.g. a global Python's Scripts folder) with a newer, unpinned version and an expanded default ruleset, producing results that look like new findings but are actually a version/config drift. Always verify `pip list` (or `pip show <package>`) inside the activated venv BEFORE trusting a tool's output, especially after any environment reproduction step (Fase 0 pattern).
 - L33: When fixing ruff F841 (unused local variable) with a short, generic variable name (e.g. single-letter `s`) that repeats across multiple methods in the same test class, a naive find-and-replace (sed without occurrence limiting) can remove the assignment from methods where the variable IS used later, since ruff only flags the specific unused occurrence, not the name pattern. Always grep all occurrences of the exact variable name within the enclosing method/class scope before deciding removal vs prefix-with-underscore, and prefer occurrence-limited sed (e.g. `0,/pattern/{s/pattern/replacement/}`) over a global substitution when the same literal string appears in multiple, behaviorally different locations.
 
 - L34: In Windows PowerShell 5.1 (not PowerShell Core), `Set-Content -Encoding utf8` writes UTF-8 WITH a BOM (byte order mark) by default. This breaks tools that expect clean UTF-8 without BOM, such as `python -m json.tool` (fails to parse .claude/settings.json if the BOM is present). Fix: write files with `[System.IO.File]::WriteAllText($path, $content, (New-Object System.Text.UTF8Encoding($false)))` instead, which explicitly omits the BOM. This lesson applies specifically to hooks/config files written from PowerShell scripts (e.g. .claude/hooks/*.ps1 generating other files) during Fase 2.
+- L35: Any package imported by tests must be in requirements.txt, not only in requirements-dev.txt, when the CI test job installs only requirements.txt. Symptom: ModuleNotFoundError at collection time in CI while local runs pass, because the local venv has both files installed.
 
 ## Decisions log
 
@@ -301,7 +312,7 @@ Phase 4 metrics:
 - D25: pytest-django in place of Django TestCase (better output, fixtures, parametrize)
 - D26: tests/ folder with test_models.py, test_views.py, test_forms.py (scalable structure)
 - D27: tests use assertNumQueries to verify N+1 doesn't regress (B03/B04 regression tests)
-- D28: django-ratelimit with block=True (403 status), LocMemCache in dev, Redis optional in prod
+- D28: django-ratelimit with block=True (403 status), LocMemCache in dev, Redis optional in prod -- IMPLEMENTED in Fase 3 (e64cffb).
 - D29: Subasta.ganador FK User with on_delete=SET_NULL (preserve historial if user deleted)
 - D30: email al ganador via post_save signal, fail_silently=True (don't break cerrar_subastas)
 - D31: InicioView ?estado=activas|cerradas|todas filter (tabs in template, default activas)
@@ -331,13 +342,13 @@ Phase 4 metrics:
 | B08 | seed_data.py broken (ESTADO_ACTIVA) | Phase 0 | fixed |
 | B09 | Logout without @require_POST | Phase 1 | fixed (2c962cb) |
 | B10 | fecha_inicio and creado_en redundant | Phase 3 | fixed (8481ec2) |
-| F01 | "En vivo" badge unconditional | Phase 3 | fixed (387cd9b, confirmed no regression via new tests this thread) |
+| F01 | "En vivo" badge unconditional | Phase 3 | fixed (387cd9b; regression tests added in e2e13de) |
 | F02 | Stats counter inconsistent with badge | Phase 3 | fixed (d48605e) |
 | F03 | Divider depends on field order | Phase 3 | fixed (c4af8fd) |
 | F04 | CSS @import duplicates HTML link | Phase 3 | fixed (1970ba0) |
 | D01 | No index on Oferta.creado_en | Phase 3 | fixed (bf86802) |
 | D02 | No index on Subasta.estado, fecha_cierre | Phase 3 | fixed (bf86802) |
-| D04 | Migrations squashable | Phase 5 | pending |
+| D04 | Migrations squashable | Phase 5 | closed, no action needed (Fase 3) |
 | S01 | SECRET_KEY exposed in zip | Phase 0 | rotated |
 | S02 | SECRET_KEY without graceful fallback | Phase 1 | fixed (3034df4) |
 | S03 | ALLOWED_HOSTS parsing fragile | Phase 1 | fixed (e27b513) |

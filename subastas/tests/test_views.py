@@ -646,3 +646,43 @@ class TestMisSubastasViewOfertasRecientes:
         response = c.get(reverse('subastas:mis_subastas'))
         mis_ofertas = response.context['mis_ofertas_recientes']
         assert len(mis_ofertas) == 0
+
+
+# ============================================================================
+# MisSubastasView rendered HTML structure (regression: table was inside
+# {% block title %}, so it never reached <main> and polluted <title>)
+# ============================================================================
+
+class TestMisSubastasRenderedHtml:
+    @staticmethod
+    def _html(response):
+        return response.content.decode('utf-8')
+
+    def test_title_tag_is_clean(self, db, ofertante, subasta_activa):
+        import re
+        Oferta.objects.create(subasta=subasta_activa, ofertante=ofertante, monto=1500)
+        c = get_client(ofertante)
+        html = self._html(c.get(reverse('subastas:mis_subastas')))
+        m = re.search(r'<title>(.*?)</title>', html, re.DOTALL)
+        assert m is not None
+        title = m.group(1)
+        assert 'Mis Subastas' in title
+        assert '<table' not in title
+        assert '<div' not in title
+        assert 'Mis ofertas recientes' not in title
+
+    def test_ofertas_table_is_inside_main(self, db, ofertante, subasta_activa):
+        import re
+        Oferta.objects.create(subasta=subasta_activa, ofertante=ofertante, monto=1500)
+        c = get_client(ofertante)
+        html = self._html(c.get(reverse('subastas:mis_subastas')))
+        m = re.search(r'<main id="main-content">(.*?)</main>', html, re.DOTALL)
+        assert m is not None
+        main = m.group(1)
+        assert 'Mis ofertas recientes' in main
+        assert 'bids-table' in main
+
+    def test_no_ofertas_section_when_empty(self, db, vendedor):
+        c = get_client(vendedor)
+        html = self._html(c.get(reverse('subastas:mis_subastas')))
+        assert '>Mis ofertas recientes</h2>' not in html
